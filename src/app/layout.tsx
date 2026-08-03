@@ -6,6 +6,11 @@ import { ToastProvider } from "@/components/ToastProvider";
 export const metadata: Metadata = {
   title: "CORE REVERSE | Understand Any Codebase",
   description: "A premium AI-powered Codebase Learning & Reverse Engineering Platform.",
+  icons: {
+    icon: "/icon.png",
+    shortcut: "/favicon.ico",
+    apple: "/icon.png",
+  },
 };
 
 export default function RootLayout({
