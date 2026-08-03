@@ -1,4 +1,4 @@
-import { GoogleGenAI } from "@google/genai";
+import { generateAIContent } from "@/lib/llm";
 
 const SYSTEM_PROMPT = `You are a software architecture analyst. Given a list of files and their import relationships, produce a structured architecture summary.
 
@@ -23,19 +23,6 @@ OUTPUT FORMAT:
 
 export async function POST(request: Request) {
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-
-    if (!apiKey || apiKey === "your_gemini_api_key_here") {
-      return Response.json(
-        {
-          error: "GEMINI_API_KEY not configured",
-          message:
-            "Please add your Gemini API key to `.env.local`. Get one free at https://aistudio.google.com/apikey",
-        },
-        { status: 500 }
-      );
-    }
-
     const body = await request.json();
     const { files, frameworks, projectName } = body as {
       files: { path: string; imports: string[] }[];
@@ -49,8 +36,6 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
-
-    const ai = new GoogleGenAI({ apiKey });
 
     // Build a concise file map for the prompt
     const fileMap = files
@@ -69,17 +54,12 @@ ${fileMap}
 
 Provide your architectural analysis as JSON following the format in your instructions.`;
 
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
-      contents: prompt,
-      config: {
-        systemInstruction: SYSTEM_PROMPT,
-        temperature: 0.3,
-        maxOutputTokens: 1200,
-      },
+    const text = await generateAIContent({
+      systemInstruction: SYSTEM_PROMPT,
+      prompt,
+      temperature: 0.3,
+      maxOutputTokens: 1200,
     });
-
-    const text = response.text ?? "";
 
     let analysis;
     try {

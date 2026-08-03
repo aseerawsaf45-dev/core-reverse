@@ -1,4 +1,4 @@
-import { GoogleGenAI } from "@google/genai";
+import { generateAIContent } from "@/lib/llm";
 
 const SYSTEM_PROMPT = `You are CORE REVERSE AI Mentor — a genius-level code tutor who explains codebases in simple, beginner-friendly language.
 
@@ -14,19 +14,6 @@ RULES:
 
 export async function POST(request: Request) {
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-
-    if (!apiKey || apiKey === "your_gemini_api_key_here") {
-      return Response.json(
-        {
-          error: "GEMINI_API_KEY not configured",
-          message:
-            "Please add your Gemini API key to `.env.local`. Get one free at https://aistudio.google.com/apikey",
-        },
-        { status: 500 }
-      );
-    }
-
     const body = await request.json();
     const { messages, projectContext } = body as {
       messages: { role: string; content: string }[];
@@ -60,27 +47,19 @@ PROJECT CONTEXT (use this to answer questions accurately):
 `;
     }
 
-    const ai = new GoogleGenAI({ apiKey });
-
-    // Build the conversation history for Gemini
-    const geminiMessages = messages.map((msg) => ({
-      role: msg.role === "user" ? ("user" as const) : ("model" as const),
-      parts: [{ text: msg.content }],
-    }));
-
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
-      contents: geminiMessages,
-      config: {
-        systemInstruction: SYSTEM_PROMPT + "\n\n" + contextBlock,
-        temperature: 0.4,
-        maxOutputTokens: 1024,
-      },
+    const text = await generateAIContent({
+      systemInstruction: SYSTEM_PROMPT + "\n\n" + contextBlock,
+      messages: messages.map((msg) => ({
+        role: msg.role === "user" ? "user" : "assistant",
+        content: msg.content,
+      })),
+      temperature: 0.4,
+      maxOutputTokens: 1024,
     });
 
-    const text = response.text ?? "I wasn't able to generate a response. Please try again.";
-
-    return Response.json({ response: text });
+    return Response.json({
+      response: text || "I wasn't able to generate a response. Please try again.",
+    });
   } catch (error: unknown) {
     console.error("Chat API error:", error);
     const message = error instanceof Error ? error.message : "Unknown error";
@@ -90,3 +69,4 @@ PROJECT CONTEXT (use this to answer questions accurately):
     );
   }
 }
+

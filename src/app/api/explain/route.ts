@@ -1,39 +1,38 @@
-import { GoogleGenAI } from "@google/genai";
+import { generateAIContent } from "@/lib/llm";
 
-const SYSTEM_PROMPT = `You are a code explanation engine. Given a source code file, you produce a structured JSON analysis.
+const SYSTEM_PROMPT = `You are an advanced code reverse-engineering engine AND a world-class beginner educator. Given a source code file, you produce a comprehensive, structured JSON analysis that is EASY TO UNDERSTAND for someone with ZERO programming experience.
 
 RULES:
 - Respond ONLY with valid JSON — no markdown fences, no extra text.
-- Be concise: each field should be 1-3 sentences max.
-- Use simple, beginner-friendly language.
+- The "tlDr" MUST be a single plain-English sentence a 10-year-old would understand. NO technical words allowed in this field.
+- The "whyShouldICare" explains the real-world or business impact if this file breaks or is removed.
+- The "jargonBuster" MUST define every technical term you use elsewhere in the analysis (e.g., "API", "props", "state", "middleware"). Use everyday analogies in definitions.
 - The "analogy" should use a real-world comparison (restaurant, building, factory, etc.).
+- "refactorScore" should be an integer from 0 to 100 representing code health and cleanliness (100 = perfect).
 
 OUTPUT FORMAT:
 {
-  "purpose": "What this file does in the project",
-  "howItWorks": "How it achieves its purpose (key mechanisms)",
-  "whyItExists": "Why the codebase needs this file",
-  "analogy": "A real-world analogy a 15-year-old would understand",
+  "tlDr": "One plain-English sentence summarizing what this file does, understandable by a child (NO jargon)",
+  "whyShouldICare": "What breaks or what users lose if this file stops working (1-2 sentences, plain English)",
+  "purpose": "What this file does in the project (1-3 sentences)",
+  "howItWorks": "How it achieves its purpose and key mechanisms (2-4 sentences)",
+  "whyItExists": "Why the codebase needs this file and its architectural role (1-3 sentences)",
+  "analogy": "A real-world analogy a 15-year-old would understand (1-2 sentences)",
+  "dataFlow": "How data enters, transforms, and exits this file (e.g., props, API calls, state, return values)",
+  "keyFunctions": ["Short descriptions of major functions/classes/exports in format 'name(): what it does'"],
+  "securityAudit": "Security assessment: exposed secrets, unsafe patterns, input validation, or 'No major security risks detected'",
+  "performanceNotes": "Performance impact: bottlenecks, memory considerations, re-renders, or efficiency notes",
   "keyExports": ["list", "of", "exported", "names"],
   "complexity": "low" | "medium" | "high",
-  "suggestions": ["optional improvement suggestion"]
+  "refactorScore": 85,
+  "jargonBuster": [
+    { "term": "Technical term used in this analysis", "definition": "Plain English definition using an everyday analogy" }
+  ],
+  "suggestions": ["actionable improvement suggestion 1", "actionable improvement suggestion 2"]
 }`;
 
 export async function POST(request: Request) {
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-
-    if (!apiKey || apiKey === "your_gemini_api_key_here") {
-      return Response.json(
-        {
-          error: "GEMINI_API_KEY not configured",
-          message:
-            "Please add your Gemini API key to `.env.local`. Get one free at https://aistudio.google.com/apikey",
-        },
-        { status: 500 }
-      );
-    }
-
     const body = await request.json();
     const { filePath, fileContent, fileName, projectFrameworks } = body as {
       filePath: string;
@@ -55,8 +54,6 @@ export async function POST(request: Request) {
         ? fileContent.slice(0, 12000) + "\n\n// ... truncated ..."
         : fileContent;
 
-    const ai = new GoogleGenAI({ apiKey });
-
     const prompt = `Analyze this source file:
 
 FILE: ${filePath}
@@ -69,32 +66,52 @@ ${truncated}
 
 Return your analysis as JSON following the format in your instructions.`;
 
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
-      contents: prompt,
-      config: {
-        systemInstruction: SYSTEM_PROMPT,
-        temperature: 0.2,
-        maxOutputTokens: 800,
-      },
+    const text = await generateAIContent({
+      systemInstruction: SYSTEM_PROMPT,
+      prompt,
+      temperature: 0.2,
+      maxOutputTokens: 2500,
     });
-
-    const text = response.text ?? "";
 
     // Parse the JSON response, handling potential markdown fences
     let analysis;
     try {
       const cleaned = text.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
-      analysis = JSON.parse(cleaned);
+      const parsed = JSON.parse(cleaned);
+      analysis = {
+        tlDr: parsed.tlDr || "This file is a part of the project.",
+        whyShouldICare: parsed.whyShouldICare || "If removed, part of the application would stop working.",
+        purpose: parsed.purpose || "General source file",
+        howItWorks: parsed.howItWorks || "Standard code execution",
+        whyItExists: parsed.whyItExists || "Part of the application architecture",
+        analogy: parsed.analogy || "Like a specialized tool in a workshop",
+        dataFlow: parsed.dataFlow || "Standard input/output flow",
+        keyFunctions: Array.isArray(parsed.keyFunctions) ? parsed.keyFunctions : [],
+        securityAudit: parsed.securityAudit || "No major security risks detected",
+        performanceNotes: parsed.performanceNotes || "Standard performance profile",
+        keyExports: Array.isArray(parsed.keyExports) ? parsed.keyExports : [],
+        complexity: parsed.complexity || "medium",
+        refactorScore: typeof parsed.refactorScore === "number" ? parsed.refactorScore : 85,
+        jargonBuster: Array.isArray(parsed.jargonBuster) ? parsed.jargonBuster : [],
+        suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions : [],
+      };
     } catch {
       // If parsing fails, return raw text wrapped in a structure
       analysis = {
+        tlDr: "AI could not generate a simple summary for this file.",
+        whyShouldICare: "Unknown impact.",
         purpose: text.slice(0, 200),
         howItWorks: "Could not parse structured response",
         whyItExists: "AI returned unstructured text",
         analogy: "",
+        dataFlow: "Not available",
+        keyFunctions: [],
+        securityAudit: "Not audited",
+        performanceNotes: "Not evaluated",
         keyExports: [],
         complexity: "medium",
+        refactorScore: 80,
+        jargonBuster: [],
         suggestions: [],
       };
     }
