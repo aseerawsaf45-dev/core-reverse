@@ -5,7 +5,7 @@ import {
   Target, Clock, ChevronRight, BookOpen, CheckCircle2, Circle,
   Lightbulb, Code2, HelpCircle, Wrench, ArrowRight, FileText,
   Map, Volume2, VolumeX, Sparkles, Trophy, GitBranch, Shield,
-  AlertTriangle, RefreshCw, Layers
+  AlertTriangle, RefreshCw, Layers, Zap
 } from "lucide-react";
 import { useProject } from "@/context/ProjectContext";
 import Link from "next/link";
@@ -24,6 +24,7 @@ export default function RoadmapPage() {
   const [loading, setLoading] = useState<boolean>(false);
   const [isSkillTreeOpen, setIsSkillTreeOpen] = useState<boolean>(false);
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
+  const [generationTimeMs, setGenerationTimeMs] = useState<number | null>(null);
 
   const totalFiles = analysis?.totalFiles || files.length || 0;
   const complexity =
@@ -31,11 +32,32 @@ export default function RoadmapPage() {
     totalFiles > 80  ? "Intermediate" :
     totalFiles > 20  ? "Beginner" : "Minimal";
 
-  // Fetch AI Roadmap
-  const fetchRoadmap = useCallback(async () => {
+  // Fetch Roadmap (with instant localStorage caching + lightning-fast API backend)
+  const fetchRoadmap = useCallback(async (forceRefresh = false) => {
     if (!isLoaded || files.length === 0) return;
 
+    const cacheKey = `core_reverse_roadmap_cache_${projectName || "default"}`;
+
+    if (!forceRefresh && typeof window !== "undefined") {
+      const cached = localStorage.getItem(cacheKey);
+      if (cached) {
+        try {
+          const parsed: RoadmapGenerateResponse = JSON.parse(cached);
+          if (parsed && Array.isArray(parsed.milestones) && parsed.milestones.length > 0) {
+            setRoadmapData(parsed);
+            if (parsed.generatedInMs) {
+              setGenerationTimeMs(parsed.generatedInMs);
+            }
+            return;
+          }
+        } catch (e) {
+          localStorage.removeItem(cacheKey);
+        }
+      }
+    }
+
     setLoading(true);
+    const startFetch = Date.now();
     try {
       const res = await fetch("/api/roadmap/generate", {
         method: "POST",
@@ -46,6 +68,7 @@ export default function RoadmapPage() {
           frameworks: analysis?.frameworks || [],
           languages: analysis?.languages || [],
           files: files.slice(0, 40).map(f => ({ path: f.path })),
+          forceAI: forceRefresh,
         }),
       });
 
@@ -55,6 +78,12 @@ export default function RoadmapPage() {
 
       const data: RoadmapGenerateResponse = await res.json();
       setRoadmapData(data);
+      const elapsed = Date.now() - startFetch;
+      setGenerationTimeMs(data.generatedInMs || elapsed);
+
+      if (typeof window !== "undefined") {
+        localStorage.setItem(cacheKey, JSON.stringify(data));
+      }
     } catch (error) {
       console.error("Roadmap generation error:", error);
     } finally {
@@ -64,7 +93,7 @@ export default function RoadmapPage() {
 
   useEffect(() => {
     if (isLoaded && files.length > 0 && !roadmapData && !loading) {
-      fetchRoadmap();
+      fetchRoadmap(false);
     }
   }, [isLoaded, files, roadmapData, loading, fetchRoadmap]);
 
@@ -169,8 +198,9 @@ export default function RoadmapPage() {
           <div>
             <h1 className="font-display text-lg uppercase tracking-widest text-white leading-none flex items-center gap-2">
               <span>Codebase <span className="text-primary">Adaptive Roadmap</span></span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] bg-primary/20 text-primary border border-primary/40 font-mono">
-                AI Specialization Tree
+              <span className="px-2 py-0.5 rounded-full text-[10px] bg-primary/20 text-primary border border-primary/40 font-mono flex items-center gap-1">
+                <Zap className="w-3 h-3 text-yellow-400 fill-yellow-400" />
+                {generationTimeMs ? `Deep Engine (${generationTimeMs}ms)` : "Instant Synthesis"}
               </span>
             </h1>
             <p className="text-[10px] text-gray-500 font-mono">
@@ -183,12 +213,13 @@ export default function RoadmapPage() {
         <div className="flex items-center gap-3">
           {/* Refresh AI Roadmap */}
           <button
-            onClick={fetchRoadmap}
+            onClick={() => fetchRoadmap(true)}
             disabled={loading}
-            className="p-2 rounded-lg bg-card/60 border border-border text-gray-400 hover:text-white transition-colors"
-            title="Regenerate AI Roadmap"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-card/60 border border-border text-gray-400 hover:text-white hover:border-primary/50 transition-colors text-xs font-bold uppercase tracking-wider"
+            title="Force Regenerate Deep Roadmap"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-primary" : ""}`} />
+            <span>{loading ? "Synthesizing..." : "Regenerate"}</span>
           </button>
 
           {/* Audio Tour Guide Button */}
@@ -315,8 +346,9 @@ export default function RoadmapPage() {
         {/* Center Panel: Progressive Explanations & Branching */}
         <div className="flex-1 flex flex-col overflow-hidden">
           {loading && !current ? (
-            <div className="flex-1 flex items-center justify-center text-gray-500 text-sm font-mono animate-pulse">
-              Generating project-tailored AI roadmap & specialization tracks...
+            <div className="flex-1 flex flex-col items-center justify-center gap-3 text-gray-400 text-sm font-mono animate-pulse">
+              <Zap className="w-8 h-8 text-yellow-400 animate-bounce" />
+              <span>Synthesizing deep project-tailored architectural roadmap...</span>
             </div>
           ) : current ? (
             <div className="flex-1 overflow-y-auto p-8">
@@ -325,23 +357,23 @@ export default function RoadmapPage() {
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <div className="flex items-center gap-3 mb-2">
-                      <span className="text-[10px] font-mono text-primary font-bold bg-primary/10 border border-primary/20 px-2 py-1 rounded">
+                      <span className="text-[10px] font-mono text-primary font-bold bg-primary/10 border border-primary/20 px-2.5 py-1 rounded">
                         MILESTONE {openStep + 1} OF {milestones.length}
                       </span>
                       {selectedBranches[current.id] && (
-                        <span className="text-[10px] font-mono text-green-400 bg-green-500/10 border border-green-500/30 px-2 py-1 rounded">
+                        <span className="text-[10px] font-mono text-green-400 bg-green-500/10 border border-green-500/30 px-2.5 py-1 rounded">
                           🌿 Active Track: {selectedBranches[current.id].title}
                         </span>
                       )}
                     </div>
-                    <h2 className="font-display text-4xl uppercase tracking-wider text-white mb-1">
+                    <h2 className="font-display text-3xl sm:text-4xl uppercase tracking-wider text-white mb-1">
                       {current.title}
                     </h2>
                     <p className="text-gray-400 text-sm">{current.subtitle}</p>
                   </div>
 
-                  <div className="flex items-center gap-2 text-gray-500 text-sm shrink-0 bg-card px-3 py-1.5 rounded-lg border border-border">
-                    <Clock className="w-4 h-4 text-primary" />
+                  <div className="flex items-center gap-2 text-gray-400 text-xs shrink-0 bg-card px-3 py-1.5 rounded-lg border border-border font-mono">
+                    <Clock className="w-3.5 h-3.5 text-primary" />
                     <span>{current.time}</span>
                   </div>
                 </div>
@@ -360,11 +392,11 @@ export default function RoadmapPage() {
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -10 }}
                     transition={{ duration: 0.2 }}
-                    className="p-6 rounded-2xl bg-card border border-border relative overflow-hidden space-y-4"
+                    className="p-6 rounded-2xl bg-card border border-border relative overflow-hidden space-y-4 shadow-xl"
                   >
                     <div className="absolute top-0 left-0 w-1.5 h-full bg-primary rounded-l-2xl" />
 
-                    <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-gray-400">
+                    <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-gray-400 font-mono">
                       {depthLevel === 1 && <span className="text-green-400">👶 Level 1: ELI5 & Real-World Metaphor</span>}
                       {depthLevel === 2 && <span className="text-blue-400">🗺️ Level 2: Architectural Purpose & Checklist</span>}
                       {depthLevel === 3 && <span className="text-cyan-400">🔍 Level 3: Hands-On Code Walkthrough</span>}
@@ -380,19 +412,19 @@ export default function RoadmapPage() {
 
                 {/* Hands-On Checklist Tasks */}
                 <div>
-                  <h3 className="text-[10px] text-gray-500 uppercase tracking-widest font-bold mb-3 flex items-center gap-2">
+                  <h3 className="text-[10px] text-gray-400 uppercase tracking-widest font-bold mb-3 flex items-center gap-2 font-mono">
                     <BookOpen className="w-3.5 h-3.5 text-primary" /> Hands-On Mastery Tasks
                   </h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {current.tasks.map((task, idx) => (
                       <div
                         key={idx}
-                        className="flex items-start gap-3 p-4 rounded-xl bg-[#0A0A0A] border border-border hover:border-primary/40 transition-all group"
+                        className="flex items-start gap-3 p-4 rounded-xl bg-[#0A0B10] border border-border/80 hover:border-primary/40 transition-all group"
                       >
-                        <div className="w-6 h-6 rounded-full bg-primary/10 border border-primary/30 flex items-center justify-center shrink-0 mt-0.5 text-[10px] text-primary font-bold group-hover:bg-primary group-hover:text-white transition-all">
+                        <div className="w-6 h-6 rounded-full bg-primary/10 border border-primary/30 flex items-center justify-center shrink-0 mt-0.5 text-[10px] text-primary font-bold font-mono group-hover:bg-primary group-hover:text-white transition-all">
                           {idx + 1}
                         </div>
-                        <p className="text-xs text-gray-300 leading-relaxed">{task}</p>
+                        <p className="text-xs text-gray-300 leading-relaxed font-mono">{task}</p>
                       </div>
                     ))}
                   </div>
@@ -405,7 +437,7 @@ export default function RoadmapPage() {
                       <div className="flex items-center gap-2">
                         <GitBranch className="w-5 h-5 text-primary" />
                         <h3 className="text-white font-bold text-base uppercase tracking-wider">
-                          Choose Your Specialization Branch
+                          Choose Your Specialization Track
                         </h3>
                       </div>
                       <span className="text-xs text-gray-500 font-mono">
@@ -435,7 +467,7 @@ export default function RoadmapPage() {
                   >
                     ← Previous Milestone
                   </button>
-                  <span className="text-xs text-gray-600 font-mono">
+                  <span className="text-xs text-gray-500 font-mono">
                     Milestone {openStep + 1} of {milestones.length}
                   </span>
                   {openStep < milestones.length - 1 ? (

@@ -5,7 +5,7 @@ import {
   Play, Map, Volume2, VolumeX, Sparkles, RefreshCw, GitBranch,
   Code2, Eye, ChevronRight, Lightbulb, BookOpen, Layers,
   AlertTriangle, Shield, Compass, Rewind, SkipForward, FileCode2,
-  CheckCircle2, ArrowRight, Dices, Copy, Check, Trophy, ExternalLink
+  CheckCircle2, ArrowRight, Dices, Copy, Check, Trophy, ExternalLink, Zap
 } from "lucide-react";
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { useProject } from "@/context/ProjectContext";
@@ -39,6 +39,7 @@ export default function StoryPage() {
   const [isTreeModalOpen, setIsTreeModalOpen] = useState<boolean>(false);
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
   const [copiedPath, setCopiedPath] = useState<boolean>(false);
+  const [generationTimeMs, setGenerationTimeMs] = useState<number | null>(null);
   const narrativeContainerRef = useRef<HTMLDivElement>(null);
 
   // Initialize currentPath when files load
@@ -63,15 +64,41 @@ export default function StoryPage() {
     return { title: "Codebase Explorer", color: "text-green-400 bg-green-500/20 border-green-500/40" };
   }, [visitedPaths]);
 
-  // Fetch AI Chapter
+  // Fetch AI Chapter with instant localStorage caching + lightning-fast API backend
   const fetchChapter = useCallback(async (targetFile: typeof currentFile, forceRefresh = false) => {
     if (!targetFile) return;
 
-    if (!forceRefresh && chapterCache[targetFile.path]) {
-      return;
+    const cacheKey = `core_reverse_story_cache_${targetFile.path}`;
+
+    if (!forceRefresh) {
+      if (chapterCache[targetFile.path]) {
+        if (chapterCache[targetFile.path].generatedInMs) {
+          setGenerationTimeMs(chapterCache[targetFile.path].generatedInMs || null);
+        }
+        return;
+      }
+
+      if (typeof window !== "undefined") {
+        const cached = localStorage.getItem(cacheKey);
+        if (cached) {
+          try {
+            const parsed: StoryChapterResponse = JSON.parse(cached);
+            if (parsed && parsed.title && Array.isArray(parsed.branches)) {
+              setChapterCache(prev => ({ ...prev, [targetFile.path]: parsed }));
+              if (parsed.generatedInMs) {
+                setGenerationTimeMs(parsed.generatedInMs);
+              }
+              return;
+            }
+          } catch (e) {
+            localStorage.removeItem(cacheKey);
+          }
+        }
+      }
     }
 
     setLoading(true);
+    const startFetch = Date.now();
     try {
       const res = await fetch("/api/story/chapter", {
         method: "POST",
@@ -81,8 +108,9 @@ export default function StoryPage() {
           fileName: targetFile.name,
           fileContent: targetFile.content,
           projectName,
-          projectFiles: files.map(f => ({ path: f.path })),
+          projectFiles: files.slice(0, 40).map(f => ({ path: f.path })),
           visitedPaths,
+          forceAI: forceRefresh,
         }),
       });
 
@@ -95,6 +123,13 @@ export default function StoryPage() {
         ...prev,
         [targetFile.path]: data,
       }));
+
+      const elapsed = Date.now() - startFetch;
+      setGenerationTimeMs(data.generatedInMs || elapsed);
+
+      if (typeof window !== "undefined") {
+        localStorage.setItem(cacheKey, JSON.stringify(data));
+      }
     } catch (error) {
       console.error("Story Chapter fetch error:", error);
     } finally {
@@ -104,7 +139,7 @@ export default function StoryPage() {
 
   useEffect(() => {
     if (currentFile) {
-      fetchChapter(currentFile);
+      fetchChapter(currentFile, false);
     }
   }, [currentPath, currentFile, fetchChapter]);
 
@@ -242,8 +277,9 @@ export default function StoryPage() {
           <div>
             <h1 className="font-display text-lg uppercase tracking-widest text-white leading-none flex items-center gap-2">
               <span>Code Story <span className="text-primary">RPG Mode</span></span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] bg-primary/20 text-primary border border-primary/40 font-mono">
-                SentinelX RPG
+              <span className="px-2 py-0.5 rounded-full text-[10px] bg-primary/20 text-primary border border-primary/40 font-mono flex items-center gap-1">
+                <Zap className="w-3 h-3 text-yellow-400 fill-yellow-400" />
+                {generationTimeMs ? `Deep Engine (${generationTimeMs}ms)` : "Instant Synthesis"}
               </span>
             </h1>
             <p className="text-[10px] text-gray-500 font-mono mt-0.5">
@@ -254,6 +290,17 @@ export default function StoryPage() {
 
         {/* Adventure Controls */}
         <div className="flex items-center gap-2.5">
+          {/* Refresh Chapter */}
+          <button
+            onClick={() => currentFile && fetchChapter(currentFile, true)}
+            disabled={loading}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-card/60 border border-border text-gray-400 hover:text-white hover:border-primary/50 transition-colors text-xs font-bold uppercase tracking-wider"
+            title="Force Regenerate Deep Story Chapter"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-primary" : ""}`} />
+            <span>{loading ? "Synthesizing..." : "Regenerate"}</span>
+          </button>
+
           {/* Surprise Quest Button */}
           <button
             onClick={handleRandomQuest}
